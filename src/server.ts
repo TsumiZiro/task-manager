@@ -1,30 +1,59 @@
+
+import "dotenv/config";
 import type { Server } from "node:http";
 import { app } from "./app.js";
-import { connectDatabase, disconnectDatabase } from "./config/database.js";
+import {
+  connectDatabase,
+  disconnectDatabase,
+} from "./config/database.js";
 import { env } from "./config/env.js";
+
 let server: Server | undefined;
+
 const start = async (): Promise<void> => {
   try {
-    await connectDatabase();
-    server = app.listen(env.PORT, "0.0.0.0", () => {
-      console.log(`API ${env.APP_VERSION} disponible en ${env.PUBLIC_API_URL}`);
+    await connectDatabase({
+      uri: env.MONGODB_URI,
+      dbName: env.MONGODB_DB_NAME,
     });
-  } catch {
+
+    server = app.listen(env.PORT, "0.0.0.0", () => {
+      console.log(
+        `API disponible en ${env.PUBLIC_API_URL}`,
+      );
+    });
+  } catch (error) {
+    const errorMessage =
+      error instanceof Error ? error.message : String(error);
+
+    const safeErrorMessage = errorMessage.replace(
+      /(mongodb(?:\+srv)?:\/\/)[^@\s/]+@/gi,
+      "$1[REDACTED]@",
+    );
+
     console.error(
       "No fue posible iniciar la API. Revisa la configuración y la conexión.",
+      safeErrorMessage,
     );
+
     process.exitCode = 1;
   }
 };
+
 const shutdown = async (signal: string): Promise<void> => {
   console.log(`Se recibió ${signal}. Cerrando la API.`);
+
   if (server) {
     await new Promise<void>((resolve, reject) => {
-      server?.close((error) => (error ? reject(error) : resolve()));
+      server?.close((error) =>
+        error ? reject(error) : resolve(),
+      );
     });
   }
+
   await disconnectDatabase();
 };
+
 for (const signal of ["SIGINT", "SIGTERM"] as const) {
   process.once(signal, () => {
     void shutdown(signal).catch(() => {
@@ -33,4 +62,5 @@ for (const signal of ["SIGINT", "SIGTERM"] as const) {
     });
   });
 }
+
 await start();
